@@ -38,7 +38,15 @@ SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "dev-secret-key-change-this")
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
 
+IDENTIFIER_PEPPER = (
+    os.environ.get("IDENTIFIER_PEPPER")
+    or os.environ.get("AADHAAR_PEPPER")
+    or ""
+)
+
 DEBUG_MODE = _env_bool("FLASK_DEBUG", False)
+HSTS_ENABLED = _env_bool("HSTS_ENABLED", False)
+HSTS_MAX_AGE = _env_int("HSTS_MAX_AGE", 31536000)
 
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
