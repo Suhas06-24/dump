@@ -190,6 +190,17 @@ def migrate_existing_voters(conn: sqlite3.Connection) -> None:
 
 
 def migrate_aadhaar_hashes(conn: sqlite3.Connection) -> None:
+    """Upgrade Voters.aadhaar to a hashed form.
+
+    Rows that still contain a raw 12-digit Aadhaar are rewritten to the
+    (HMAC) hashed form produced by :func:`utils.security.hash_identifier`.
+
+    Rows that already contain a hash digest (unpeppered SHA-256 legacy or
+    current HMAC-SHA256) are left intact — we do not have the plaintext to
+    re-hash them with the new pepper. The registration path in ``app.py``
+    checks duplicate Aadhaar against BOTH the new and legacy digest so
+    legacy rows still block re-registration.
+    """
     rows = conn.execute("SELECT id, aadhaar FROM Voters").fetchall()
     updates: list[tuple[str, int]] = []
 
