@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <rect width="120" height="120" fill="#f5eef8"/>
+  <path d="M24 86 Q60 24 96 86" fill="none" stroke="#8e44ad" stroke-width="10"/>
+  <text x="60" y="108" text-anchor="middle" font-size="16" font-family="Arial" fill="#333">NCP</text>
+</svg>

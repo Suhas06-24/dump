@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <rect width="120" height="120" fill="#eafaf1"/>
+  <polygon points="60,20 94,92 26,92" fill="#2ecc71"/>
+  <text x="60" y="108" text-anchor="middle" font-size="16" font-family="Arial" fill="#333">AAP</text>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
+  <rect width="120" height="120" fill="#eef6ff"/>
+  <rect x="24" y="28" width="72" height="64" rx="8" fill="#1f5fa8"/>
+  <text x="60" y="70" text-anchor="middle" font-size="20" font-family="Arial" fill="#fff">INC</text>
+</svg>

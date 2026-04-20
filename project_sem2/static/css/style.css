@@ -1,0 +1,90 @@
+:root {
+    --eci-blue: #0a3d62;
+    --eci-orange: #f39c12;
+    --eci-green: #1e8449;
+    --eci-light: #f5f7fb;
+}
+
+body {
+    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.auth-bg,
+.admin-bg,
+.vote-bg {
+    background: linear-gradient(120deg, #f9fbff, #eef3ff);
+    min-height: 100vh;
+}
+
+.disclaimer-banner {
+    background: #fff3cd;
+    border: 1px solid #ffe69c;
+    border-radius: 8px;
+    color: #7a5800;
+    font-weight: 600;
+    padding: 10px;
+}
+
+.evm-header {
+    background: var(--eci-blue);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.evm-board {
+    border: 2px dashed #c5cfdd;
+    border-radius: 12px;
+    background: #fcfdff;
+    padding: 16px;
+}
+
+.candidate-row {
+    border-left: 6px solid var(--eci-blue);
+}
+
+.party-symbol {
+    width: 60px;
+    height: 60px;
+    object-fit: contain;
+    border-radius: 8px;
+    border: 1px solid #dee2e6;
+    background: #ffffff;
+}
+
+.btn-evm {
+    background: var(--eci-green);
+    border-color: var(--eci-green);
+    color: #ffffff;
+    min-width: 130px;
+    font-weight: 600;
+}
+
+.btn-evm:hover,
+.btn-evm:focus {
+    background: #176d39;
+    border-color: #176d39;
+    color: #ffffff;
+}
+
+.hash-code {
+    display: inline-block;
+    word-break: break-all;
+    padding: 8px 10px;
+    background: #f2f4f8;
+    border-radius: 6px;
+}
+
+.stat-card h6 {
+    color: #5c6784;
+    margin-bottom: 8px;
+}
+
+.chart-box {
+    min-height: 280px;
+}
+
+@media (max-width: 768px) {
+    .chart-box {
+        min-height: 220px;
+    }
+}

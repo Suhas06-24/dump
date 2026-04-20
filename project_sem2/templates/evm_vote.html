@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>EVM Voting Panel</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="vote-bg">
+<div class="container py-4">
+    <div class="disclaimer-banner text-center mb-4">
+        Educational Project - Not an Official Government Voting Platform
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ category }}">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+    {% endwith %}
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="mb-0">Electronic Voting Machine</h4>
+            <small class="text-muted">Voter: {{ voter['name'] }} ({{ voter['voter_id'] }})</small>
+        </div>
+        <form method="post" action="{{ url_for('logout') }}" class="m-0">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn btn-outline-danger" type="submit">Logout</button>
+        </form>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header evm-header">Select Area and Election Type</div>
+        <div class="card-body">
+            <form method="get" action="{{ url_for('vote') }}" class="row g-3" data-dynamic-area-form="vote" data-options-url="{{ url_for('election_options') }}" data-auto-submit="true">
+                <div class="col-md-3">
+                    <label class="form-label">State</label>
+                    <select name="state" class="form-select" required>
+                        {% for state in states %}
+                        <option value="{{ state }}" {% if state == selected_state %}selected{% endif %}>{{ state }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">City</label>
+                    <select name="city" class="form-select" required>
+                        {% for city in cities %}
+                        <option value="{{ city }}" {% if city == selected_city %}selected{% endif %}>{{ city }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Election Type</label>
+                    <select name="election_type" class="form-select" required>
+                        {% for election_type in election_types %}
+                        <option value="{{ election_type }}" {% if election_type == selected_election_type %}selected{% endif %}>{{ election_type }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Constituency / Ward</label>
+                    <select name="constituency" class="form-select" required>
+                        {% for constituency in constituencies %}
+                        <option value="{{ constituency }}" {% if constituency == selected_constituency %}selected{% endif %}>{{ constituency }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-12">
+                    <small class="text-muted">Selections refresh automatically.</small>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    {% if selected_election %}
+    <div class="alert alert-info">
+        <strong>Selected Election:</strong> {{ selected_election['election_type'] }} | {{ selected_election['constituency'] }} | Post: {{ selected_election['post'] }}
+    </div>
+    {% endif %}
+
+    {% if vote_hash %}
+    <div class="card border-success mb-4">
+        <div class="card-body">
+            <h5 class="text-success">Vote Recorded Successfully</h5>
+            <p class="mb-1">Your unique Vote Hash:</p>
+            <code class="hash-code">{{ vote_hash }}</code>
+            <div class="mt-3">
+                <a class="btn btn-outline-success btn-sm" href="{{ url_for('audit', hash=vote_hash) }}">Verify on Audit Page</a>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if has_voted_for_selected %}
+    <div class="alert alert-warning">
+        You have already voted in this election. Double voting is not allowed.
+    </div>
+    {% endif %}
+
+    {% if candidates %}
+    <div class="evm-board">
+        {% for candidate in candidates %}
+        <div class="candidate-row card shadow-sm mb-3">
+            <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div class="d-flex align-items-center gap-3">
+                    <img
+                        src="{{ url_for('static', filename='images/party_symbols/' + party_image_files.get(candidate['party_name'], 'independent.svg')) }}"
+                        alt="{{ candidate['party_name'] }} symbol"
+                        class="party-symbol"
+                    >
+                    <div>
+                        <h5 class="mb-1">{{ candidate['candidate_name'] }}</h5>
+                        <div class="text-muted">{{ candidate['party_name'] }} | Symbol: {{ candidate['symbol'] }}</div>
+                        <small class="text-muted">Post: {{ candidate['post'] }} | {{ candidate['election_type'] }}</small>
+                    </div>
+                </div>
+
+                <form method="post" action="{{ url_for('vote') }}" onsubmit="return confirm('Confirm vote for this candidate?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="candidate_id" value="{{ candidate['id'] }}">
+                    <input type="hidden" name="election_id" value="{{ selected_election['id'] if selected_election else '' }}">
+                    <input type="hidden" name="state" value="{{ selected_state }}">
+                    <input type="hidden" name="city" value="{{ selected_city }}">
+                    <input type="hidden" name="election_type" value="{{ selected_election_type }}">
+                    <input type="hidden" name="constituency" value="{{ selected_constituency }}">
+                    <button class="btn btn-evm" {% if has_voted_for_selected %}disabled{% endif %}>Cast Vote</button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="alert alert-secondary">No candidates found for the selected election.</div>
+    {% endif %}
+
+    <div class="mt-3">
+        <a href="{{ url_for('audit') }}" class="btn btn-outline-secondary">Open Vote Audit</a>
+    </div>
+</div>
+<script src="{{ url_for('static', filename='js/filter_selectors.js') }}"></script>
+</body>
+</html>
