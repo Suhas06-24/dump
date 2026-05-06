@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "course-automation"
+version = "0.2.0"
+description = "Modular Playwright bot that automates a CIE/TCS-style course portal"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "course_automation maintainers" }]
+dependencies = [
+    "playwright>=1.46.0",
+    "typing-extensions>=4.10.0",
+]
+
+[project.scripts]
+course-automation = "cli:main"
+
+[tool.setuptools]
+# We use a flat layout: the project root is the package root, with
+# subpackages in folders next to ``main.py``.  ``py-modules`` enumerates
+# the top-level modules; ``packages`` enumerates the subpackages.
+py-modules = ["app", "cli", "main"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "config*",
+    "core*",
+    "humanization*",
+    "infrastructure*",
+    "middleware*",
+    "workflows*",
+]
+exclude = ["logs*", "screenshots*", "state_backups*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501"]
