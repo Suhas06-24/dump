@@ -1,0 +1,6 @@
+# Core automation
+playwright>=1.46.0
+
+# Pinned just to keep installs reproducible. Anything 3.12-compatible
+# works at runtime.
+typing-extensions>=4.10.0
