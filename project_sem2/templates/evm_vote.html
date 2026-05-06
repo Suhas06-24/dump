@@ -85,10 +85,14 @@
     <div class="card border-success mb-4">
         <div class="card-body">
             <h5 class="text-success">Vote Recorded Successfully</h5>
-            <p class="mb-1">Your unique Vote Hash:</p>
+            <p class="mb-1">Your unique Vote Hash (copy and keep it private):</p>
             <code class="hash-code">{{ vote_hash }}</code>
+            <p class="text-muted small mt-2 mb-0">
+                This receipt is shown only once. We do not include it in the URL so
+                it does not leak via browser history, referer headers, or server logs.
+            </p>
             <div class="mt-3">
-                <a class="btn btn-outline-success btn-sm" href="{{ url_for('audit', hash=vote_hash) }}">Verify on Audit Page</a>
+                <a class="btn btn-outline-success btn-sm" rel="noreferrer" href="{{ url_for('audit') }}">Open Audit Page</a>
             </div>
         </div>
     </div>

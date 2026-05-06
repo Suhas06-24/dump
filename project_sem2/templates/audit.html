@@ -21,18 +21,21 @@
                 It does not reveal voter identity or candidate choice.
             </p>
 
-            <form method="post" action="{{ url_for('audit') }}" class="mb-3">
+            <form method="post" action="{{ url_for('audit') }}" class="mb-3" autocomplete="off">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <label class="form-label">Enter Vote Hash</label>
-                <input class="form-control" name="vote_hash" value="{{ submitted_hash }}" required>
+                <input class="form-control" name="vote_hash" autocomplete="off" spellcheck="false" required>
                 <button class="btn btn-primary mt-3">Verify Hash</button>
             </form>
 
-            {% if submitted_hash %}
-                {% if result %}
+            {% if result is not none %}
+                {% if result.get('malformed') %}
+                <div class="alert alert-warning mb-0">
+                    The value you entered is not a valid vote hash (expected 64 hexadecimal characters).
+                </div>
+                {% elif result.get('exists') %}
                 <div class="alert alert-success mb-0">
-                    <strong>Verified:</strong> Vote hash exists.<br>
-                    <strong>Timestamp:</strong> {{ result['timestamp'] }}
+                    <strong>Verified:</strong> this vote hash exists in the ledger.
                 </div>
                 {% else %}
                 <div class="alert alert-danger mb-0">

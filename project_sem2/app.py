@@ -30,6 +30,9 @@ from config import (
     DEFAULT_STATE,
     ENFORCE_STRONG_DEFAULTS,
     ELECTION_TYPE_POSTS,
+    HSTS_ENABLED,
+    HSTS_MAX_AGE,
+    IDENTIFIER_PEPPER,
     LOGIN_LOCKOUT_MINUTES,
     LOGIN_MAX_ATTEMPTS,
     LOGIN_TRACKING_MAX_KEYS,
@@ -48,7 +51,13 @@ from config import (
 )
 from database.init_db import init_database
 from utils.hash_generator import generate_vote_hash
-from utils.security import hash_identifier, hash_password, verify_password
+from utils.security import (
+    dummy_verify_password,
+    hash_identifier,
+    hash_identifier_legacy,
+    hash_password,
+    verify_password,
+)
 
 app = Flask(__name__)
 app.config.update(
@@ -63,6 +72,19 @@ if ENFORCE_STRONG_DEFAULTS:
         raise RuntimeError("FLASK_SECRET_KEY must be set when ENFORCE_STRONG_DEFAULTS=1.")
     if ADMIN_USERNAME == "admin" and ADMIN_PASSWORD == "admin123":
         raise RuntimeError("Admin credentials must be changed when ENFORCE_STRONG_DEFAULTS=1.")
+    if not IDENTIFIER_PEPPER:
+        raise RuntimeError(
+            "IDENTIFIER_PEPPER (or AADHAAR_PEPPER) must be set when "
+            "ENFORCE_STRONG_DEFAULTS=1. This value peppers the Aadhaar hash "
+            "used for at-rest storage and duplicate detection."
+        )
+    if DEBUG_MODE:
+        raise RuntimeError("FLASK_DEBUG must be disabled when ENFORCE_STRONG_DEFAULTS=1.")
+    if not SESSION_COOKIE_SECURE:
+        raise RuntimeError(
+            "SESSION_COOKIE_SECURE must be enabled when ENFORCE_STRONG_DEFAULTS=1 "
+            "so the session cookie is only sent over HTTPS."
+        )
 
 init_database(
     reset=False,
@@ -118,6 +140,17 @@ def _client_ip() -> str:
 def _login_attempt_key(role: str, identifier: str) -> str:
     normalized_identifier = (identifier or "unknown").strip().lower()
     return f"{role}:{normalized_identifier}:{_client_ip()}"
+
+
+def _login_identifier_key(role: str, identifier: str) -> str:
+    """Lockout key scoped only to (role, identifier).
+
+    Complements :func:`_login_attempt_key` which additionally scopes by IP,
+    so a distributed / botnet credential-stuffing attack against a single
+    account is still rate-limited across source addresses.
+    """
+    normalized_identifier = (identifier or "unknown").strip().lower()
+    return f"id:{role}:{normalized_identifier}"
 
 
 def _is_login_locked(key: str) -> tuple[bool, int]:
@@ -209,7 +242,7 @@ def enforce_csrf():
     if _is_valid_csrf():
         return None
     flash("Your session form token is invalid or expired. Please try again.", "danger")
-    return redirect(request.referrer or request.path or url_for("login"))
+    return redirect(url_for("login"))
 
 
 @app.after_request
@@ -221,8 +254,15 @@ def set_security_headers(response):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
     if CONTENT_SECURITY_POLICY:
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+    if HSTS_ENABLED:
+        response.headers.setdefault(
+            "Strict-Transport-Security",
+            f"max-age={HSTS_MAX_AGE}; includeSubDomains",
+        )
 
     if session.get("role") in {"admin", "voter"}:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
@@ -582,41 +622,45 @@ def login():
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "")
             attempt_key = _login_attempt_key("admin", username)
-            is_locked, wait_seconds = _is_login_locked(attempt_key)
-
-            if is_locked:
-                wait_minutes = max(1, (wait_seconds + 59) // 60)
-                flash(
-                    f"Too many failed admin login attempts. Try again in {wait_minutes} minute(s).",
-                    "danger",
-                )
-                return redirect(url_for("login"))
+            identifier_key = _login_identifier_key("admin", username)
+            for key in (attempt_key, identifier_key):
+                is_locked, wait_seconds = _is_login_locked(key)
+                if is_locked:
+                    wait_minutes = max(1, (wait_seconds + 59) // 60)
+                    flash(
+                        f"Too many failed admin login attempts. Try again in {wait_minutes} minute(s).",
+                        "danger",
+                    )
+                    return redirect(url_for("login"))
 
             username_matches = secrets.compare_digest(username, ADMIN_USERNAME)
             password_matches = secrets.compare_digest(password, ADMIN_PASSWORD)
             if username_matches and password_matches:
                 _clear_login_failures(attempt_key)
+                _clear_login_failures(identifier_key)
                 session.clear()
                 session["role"] = "admin"
                 session["admin_username"] = username
                 return redirect(url_for("admin_dashboard"))
 
             _record_failed_login(attempt_key)
+            _record_failed_login(identifier_key)
             flash("Invalid admin credentials.", "danger")
             return redirect(url_for("login"))
 
         voter_id = request.form.get("voter_id", "").strip().upper()
         password = request.form.get("password", "")
         attempt_key = _login_attempt_key("voter", voter_id)
-        is_locked, wait_seconds = _is_login_locked(attempt_key)
-
-        if is_locked:
-            wait_minutes = max(1, (wait_seconds + 59) // 60)
-            flash(
-                f"Too many failed voter login attempts. Try again in {wait_minutes} minute(s).",
-                "danger",
-            )
-            return redirect(url_for("login"))
+        identifier_key = _login_identifier_key("voter", voter_id)
+        for key in (attempt_key, identifier_key):
+            is_locked, wait_seconds = _is_login_locked(key)
+            if is_locked:
+                wait_minutes = max(1, (wait_seconds + 59) // 60)
+                flash(
+                    f"Too many failed voter login attempts. Try again in {wait_minutes} minute(s).",
+                    "danger",
+                )
+                return redirect(url_for("login"))
 
         conn = get_db_connection()
         voter = conn.execute(
@@ -625,8 +669,15 @@ def login():
         ).fetchone()
         conn.close()
 
-        if voter and verify_password(password, voter["password_hash"]):
+        if voter is None:
+            dummy_verify_password(password)
+            password_ok = False
+        else:
+            password_ok = verify_password(password, voter["password_hash"])
+
+        if voter and password_ok:
             _clear_login_failures(attempt_key)
+            _clear_login_failures(identifier_key)
             session.clear()
             session["role"] = "voter"
             session["voter_db_id"] = voter["id"]
@@ -634,6 +685,7 @@ def login():
             return redirect(url_for("vote"))
 
         _record_failed_login(attempt_key)
+        _record_failed_login(identifier_key)
         flash("Invalid voter ID or password.", "danger")
         return redirect(url_for("login"))
 
@@ -676,6 +728,7 @@ def register():
             flash("Aadhaar must be exactly 12 digits.", "warning")
             return redirect(url_for("register"))
         aadhaar_hash = hash_identifier(aadhaar)
+        aadhaar_hash_legacy = hash_identifier_legacy(aadhaar)
 
         try:
             dob_date = date.fromisoformat(dob)
@@ -708,7 +761,10 @@ def register():
         duplicate_fields: list[str] = []
         if conn.execute("SELECT 1 FROM Voters WHERE voter_id = ?", (voter_id,)).fetchone():
             duplicate_fields.append("Voter ID")
-        if conn.execute("SELECT 1 FROM Voters WHERE aadhaar = ?", (aadhaar_hash,)).fetchone():
+        if conn.execute(
+            "SELECT 1 FROM Voters WHERE aadhaar IN (?, ?)",
+            (aadhaar_hash, aadhaar_hash_legacy),
+        ).fetchone():
             duplicate_fields.append("Aadhaar")
 
         if duplicate_fields:
@@ -812,7 +868,7 @@ def vote():
             ).fetchone()
         )
 
-    vote_hash = request.args.get("vote_hash", "").strip() or None
+    vote_hash = session.pop("last_vote_hash", None)
 
     if request.method == "POST":
         candidate_id = request.form.get("candidate_id", "").strip()
@@ -879,18 +935,20 @@ def vote():
                 )
             )
 
-        timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        now_utc = datetime.now(timezone.utc)
+        status_timestamp = now_utc.isoformat(timespec="seconds")
+        vote_day = now_utc.date().isoformat()
         generated_hash, vote_timestamp = generate_vote_hash(
             candidate_id_int,
             election_row["constituency"],
-            timestamp=timestamp,
+            timestamp=vote_day,
         )
 
         try:
-            conn.execute("BEGIN")
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 "INSERT INTO VoterElectionStatus (voter_id, election_id, voted_at) VALUES (?, ?, ?)",
-                (voter["id"], election_id_int, vote_timestamp),
+                (voter["id"], election_id_int, status_timestamp),
             )
             conn.execute(
                 "INSERT INTO Votes (candidate_id, vote_hash, timestamp) VALUES (?, ?, ?)",
@@ -901,17 +959,17 @@ def vote():
         except sqlite3.IntegrityError:
             conn.rollback()
             conn.close()
-            flash("Vote could not be recorded. Please try again.", "danger")
+            flash("You have already voted in this election.", "warning")
             return redirect(url_for("vote"))
 
         conn.close()
+        session["last_vote_hash"] = generated_hash
         flash("Vote cast successfully. Save your vote hash for audit verification.", "success")
         return redirect(
             url_for(
                 "vote",
                 election_type=selected_election_type,
                 constituency=selected_constituency,
-                vote_hash=generated_hash,
             )
         )
 
@@ -935,6 +993,9 @@ def vote():
     )
 
 
+_AUDIT_HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
 @app.route("/audit", methods=["GET", "POST"])
 def audit():
     submitted_hash = ""
@@ -942,16 +1003,17 @@ def audit():
 
     if request.method == "POST":
         submitted_hash = request.form.get("vote_hash", "").strip().lower()
-    else:
-        submitted_hash = request.args.get("hash", "").strip().lower()
 
-    if submitted_hash:
-        conn = get_db_connection()
-        result = conn.execute(
-            "SELECT vote_hash, timestamp FROM Votes WHERE vote_hash = ?",
-            (submitted_hash,),
-        ).fetchone()
-        conn.close()
+        if _AUDIT_HASH_PATTERN.fullmatch(submitted_hash):
+            conn = get_db_connection()
+            row = conn.execute(
+                "SELECT 1 FROM Votes WHERE vote_hash = ?",
+                (submitted_hash,),
+            ).fetchone()
+            conn.close()
+            result = {"exists": row is not None}
+        else:
+            result = {"exists": False, "malformed": True}
 
     return render_template("audit.html", submitted_hash=submitted_hash, result=result)
 
